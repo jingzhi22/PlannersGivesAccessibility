@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Planners' Basemap Visualizer</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root {
+    --bg: #ffffff;
+    --panel: #f7f7f8;
+    --border: #e3e3e6;
+    --text: #1a1a1a;
+    --muted: #666;
+    --accent: #2563eb;
+    --group: #eef0f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141416;
+      --panel: #1c1d20;
+      --border: #2b2d31;
+      --text: #ececec;
+      --muted: #9aa0a6;
+      --accent: #60a5fa;
+      --group: #24262a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141416; --panel: #1c1d20; --border: #2b2d31;
+    --text: #ececec; --muted: #9aa0a6; --accent: #60a5fa; --group: #24262a;
+  }
+  html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+  #app { display: grid; grid-template-columns: 320px 1fr; height: 100vh; }
+  #sidebar { background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; padding: 14px 14px 32px; font-size: 13px; }
+  #map { height: 100vh; }
+  h1 { font-size: 15px; margin: 0 0 10px; letter-spacing: .2px; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 18px 0 6px; }
+  .control { background: var(--group); border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+  .control label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .control select, .control input[type=range] { width: 100%; }
+  .group { margin-bottom: 10px; }
+  .group-title { font-weight: 600; font-size: 12px; padding: 6px 8px; background: var(--group); border-radius: 4px; cursor: pointer; user-select: none; display: flex; justify-content: space-between; align-items: center; }
+  .group-title .count { color: var(--muted); font-weight: 400; font-size: 11px; }
+  .group-body { padding: 6px 2px 2px 6px; }
+  .layer { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  .layer input { margin: 0; }
+  .layer label { flex: 1; cursor: pointer; line-height: 1.3; }
+  .layer .status { font-size: 10px; color: var(--muted); }
+  .empty { color: var(--muted); font-style: italic; font-size: 12px; padding: 6px 2px; }
+  .legend { margin-top: 8px; padding: 8px; background: var(--group); border-radius: 4px; display: none; }
+  .legend.visible { display: block; }
+  .legend h3 { font-size: 11px; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; letter-spacing: .5px; }
+  .legend .row { display: flex; align-items: center; gap: 6px; font-size: 11px; margin: 2px 0; }
+  .legend .sw { width: 14px; height: 14px; border: 1px solid var(--border); border-radius: 2px; flex: none; }
+  .attrib { margin-top: 20px; font-size: 10px; color: var(--muted); line-height: 1.5; }
+  details > summary { list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details[open] .chev { transform: rotate(90deg); }
+  .chev { display: inline-block; transition: transform .15s; }
+  @media (max-width: 720px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    #sidebar { max-height: 45vh; border-right: none; border-bottom: 1px solid var(--border); }
+    #map { height: 55vh; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <pattern id="hatch-grey" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)">
+      <rect width="8" height="8" fill="#000000" fill-opacity="0.35"/>
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#000000" stroke-width="2"/>
+    </pattern>
+  </defs>
+</svg>
+<div id="app">
+  <aside id="sidebar">
+    <h1>Planners' Basemap Visualizer</h1>
+
+    <div class="control">
+      <label for="basemap-style">Basemap style</label>
+      <select id="basemap-style">
+        <option value="Default">Default</option>
+        <option value="Grey">Grey</option>
+        <option value="Night">Night</option>
+        <option value="Original">Original</option>
+      </select>
+    </div>
+
+    <div class="control">
+      <label for="basemap-opacity">Basemap opacity <span id="opacity-val">100%</span></label>
+      <input id="basemap-opacity" type="range" min="0" max="100" value="100">
+    </div>
+
+    <h2>Raw data</h2>
+    <div id="raw-groups"></div>
+
+    <h2>Processed data</h2>
+    <div id="processed-groups"></div>
+
+    <div id="legend" class="legend">
+      <h3 id="legend-title">Legend</h3>
+      <div id="legend-body"></div>
+    </div>
+
+    <div class="attrib">
+      Base map &copy; <a href="https://www.onemap.gov.sg/" target="_blank" rel="noopener">OneMap</a>.
+      Data from URA, LTA, NParks, SportSG via data.gov.sg.
+    </div>
+  </aside>
+  <div id="map"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@turf/turf@7.2.0/turf.min.js"></script>
+<script>
+// ---------- OneMap base ----------
+const map = L.map('map', { center: [1.3521, 103.8198], zoom: 12, minZoom: 10, maxZoom: 18 });
+
+const basemap = L.tileLayer(
+  'https://www.onemap.gov.sg/maps/tiles/Default/{z}/{x}/{y}.png',
+  {
+    maxZoom: 19,
+    attribution: '<img src="https://www.onemap.gov.sg/web-assets/images/logo/om_logo.png" style="height:16px;vertical-align:middle"> New OneMap | Map data &copy; contributors, <a href="https://www.sla.gov.sg">Singapore Land Authority</a>'
+  }
+).addTo(map);
+
+document.getElementById('basemap-style').addEventListener('change', e => {
+  basemap.setUrl(`https://www.onemap.gov.sg/maps/tiles/${e.target.value}/{z}/{x}/{y}.png`);
+});
+const opacityInput = document.getElementById('basemap-opacity');
+opacityInput.addEventListener('input', e => {
+  const v = +e.target.value;
+  basemap.setOpacity(v / 100);
+  document.getElementById('opacity-val').textContent = v + '%';
+});
+
+// ---------- URA Master Plan Land Use palette ----------
+// Based on URA Master Plan 2019 published legend.
+const LU_COLORS = {
+  'RESIDENTIAL':                              '#FFC18F',
+  'COMMERCIAL':                               '#2D5FA6',
+  'COMMERCIAL & RESIDENTIAL':                 '#8B4789',
+  'COMMERCIAL / INSTITUTION':                 '#9B5BA3',
+  'RESIDENTIAL WITH COMMERCIAL AT 1ST STOREY':'#C65D4E',
+  'RESIDENTIAL / INSTITUTION':                '#D9A88A',
+  'HOTEL':                                    '#5B2D82',
+  'BUSINESS 1':                               '#5BC5C3',
+  'BUSINESS 2':                               '#3B8F8D',
+  'BUSINESS PARK':                            '#B7DDDC',
+  'BUSINESS 1 - WHITE':                       '#9CDCDA',
+  'BUSINESS 2 - WHITE':                       '#7FB9B7',
+  'BUSINESS PARK - WHITE':                    '#D4ECEB',
+  'WHITE':                                    '#F1F1F1',
+  'EDUCATIONAL INSTITUTION':                  '#F6E04A',
+  'CIVIC & COMMUNITY INSTITUTION':            '#F7B2A0',
+  'PLACE OF WORSHIP':                         '#E58BB0',
+  'HEALTH & MEDICAL CARE':                    '#D64A7A',
+  'SPORTS & RECREATION':                      '#8ED08E',
+  'OPEN SPACE':                               '#B7E6A9',
+  'PARK':                                     '#6CB86C',
+  'BEACH AREA':                               '#F5E5B8',
+  'RESERVE SITE':                             '#B5B5B5',
+  'ROAD':                                     '#D0D0D0',
+  'TRANSPORT FACILITIES':                     '#9A9A9A',
+  'MASS RAPID TRANSIT':                       '#7A7A7A',
+  'LIGHT RAPID TRANSIT':                      '#8A8A8A',
+  'PORT / AIRPORT':                           '#8B8B8B',
+  'UTILITY':                                  '#C9A77A',
+  'SPECIAL USE':                              '#8A6A4A',
+  'AGRICULTURE':                              '#D1E79A',
+  'CEMETERY':                                 '#9FB38F',
+  'WATERBODY':                                '#A8CDE5'
+};
+const LU_FALLBACK = '#CCCCCC';
+const luColor = d => LU_COLORS[d] || LU_FALLBACK;
+
+// ---------- Layer registry ----------
+// path: relative to repo root; GitHub Pages serves it.
+const RAW_LAYERS = {
+  'URA': [
+    { id: 'lu_east',  name: 'Master Plan 2019 Land Use — East',       path: 'raw_data/URA/MasterPlan2019LandUselayer_EastRegion.geojson',       kind: 'landuse' },
+    { id: 'lu_ne',    name: 'Master Plan 2019 Land Use — North-East',  path: 'raw_data/URA/MasterPlan2019LandUselayer_NorthEastRegion.geojson',  kind: 'landuse' },
+    { id: 'lu_north', name: 'Master Plan 2019 Land Use — North',       path: 'raw_data/URA/MasterPlan2019LandUselayer_NorthRegion.geojson',      kind: 'landuse' },
+    { id: 'lu_west',  name: 'Master Plan 2019 Land Use — West',        path: 'raw_data/URA/MasterPlan2019LandUselayer_WestRegion.geojson',       kind: 'landuse' },
+    { id: 'ura_du',      name: 'No. of Dwelling Units (heavy, 83k pts)', path: 'raw_data/URA/URANoofDwellingUnits.geojson', kind: 'point', color: '#a16207' },
+    { id: 'lta_rail',    name: 'Master Plan 2025 Rail Stations',         path: 'raw_data/URA/MasterPlan2025RailStationLayer.geojson', kind: 'point', color: '#dc2626' }
+  ],
+  'LTA': [
+    { id: 'lta_cycle',  name: 'Cycling Path Network',                 path: 'raw_data/LTA/CyclingPathNetworkGEOJSON.geojson',                kind: 'line',  color: '#10b981' },
+    { id: 'lta_school', name: 'School Zones',                         path: 'raw_data/LTA/LTASchoolZone.geojson',                            kind: 'poly',  color: '#eab308' },
+    { id: 'lta_silver', name: 'Silver Zones',                         path: 'raw_data/LTA/LTASilverZone.geojson',                            kind: 'poly',  color: '#94a3b8' },
+    { id: 'lta_signal', name: 'Traffic Signal Aspects',               path: 'raw_data/LTA/LTATrafficSignalAspectGEOJSON.geojson',            kind: 'point', color: '#ef4444' },
+    { id: 'lta_bridge', name: 'Vehicular Bridges / Underpass / Flyover', path: 'raw_data/LTA/LTAVehicularBridgeUnderpassFlyoverGEOJSON.geojson', kind: 'line',  color: '#8b5cf6' },
+    { id: 'lta_mrtexit', name: 'MRT Station Exits',                   path: 'raw_data/LTA/LTAMRTStationExitGEOJSON.geojson',                 kind: 'point', color: '#dc2626' },
+    { id: 'lta_footpath',  name: 'Footpaths (Sep 2026)',                           path: 'raw_data/LTA/Footpath.geojson',                           kind: 'line', color: '#0891b2' },
+    { id: 'lta_poh',       name: 'Pedestrian Overhead Bridge / Underpass',         path: 'raw_data/LTA/PedestrianOverheadbridge_Underpass.geojson', kind: 'line', color: '#a855f7' },
+    { id: 'lta_railing',   name: 'Railings',                                       path: 'raw_data/LTA/Railing.geojson',                            kind: 'line', color: '#f97316' },
+    { id: 'lta_crossing',  name: 'Road Crossings',                                 path: 'raw_data/LTA/RoadCrossing.geojson',                       kind: 'line', color: '#e11d48' },
+    { id: 'lta_roadline',  name: 'Road Section Lines',                             path: 'raw_data/LTA/RoadSectionLine.geojson',                    kind: 'line', color: '#6366f1' }
+  ],
+  'NParks': [
+    { id: 'np_reserves', name: 'Parks & Nature Reserves', path: 'raw_data/NPARKS/NParksParksandNatureReserves.geojson', kind: 'poly', color: '#22c55e' },
+    { id: 'np_facs',     name: 'Park Facilities',         path: 'raw_data/NPARKS/ParkFacilities.geojson',               kind: 'point', color: '#15803d' },
+    { id: 'np_pcn',      name: 'Park Connector Loops',    path: 'raw_data/NPARKS/ParkConnectorLoop.geojson',            kind: 'line',  color: '#059669' }
+  ],
+  'SportSG': [
+    { id: 'sport_fac',     name: 'DUS Sport Facilities', path: 'raw_data/SPORTSG/SportSGDUSSportFacilities.geojson', kind: 'point', color: '#0ea5e9' },
+    { id: 'sport_fac_all', name: 'Sport Facilities',     path: 'raw_data/SPORTSG/SportSGSportFacilitiesGEOJSON.geojson', kind: 'point', color: '#0284c7' }
+  ],
+  'HDB': [
+    { id: 'hdb_bldg', name: 'Existing Buildings', path: 'raw_data/HDB/HDBExistingBuilding.geojson', kind: 'poly', color: '#78716c' }
+  ],
+  'ECDA': [
+    { id: 'ecda_kg', name: 'Kindergartens', path: 'raw_data/ECDA/Kindergartens.geojson', kind: 'point', color: '#ec4899' }
+  ],
+  'HPB': [
+    { id: 'hpb_gyms',   name: 'Gyms',               path: 'raw_data/HPB/GymsSGGEOJSON.geojson',     kind: 'point', color: '#db2777' },
+    { id: 'hpb_eater',  name: 'Healthier Eateries', path: 'raw_data/HPB/HealthierEateries.geojson', kind: 'point', color: '#be185d' }
+  ],
+  'MOH': [
+    { id: 'moh_elder', name: 'Eldercare Services', path: 'raw_data/MOH/EldercareServices.geojson', kind: 'point', color: '#7c3aed' }
+  ],
+  'NEA': [
+    { id: 'nea_hawker', name: 'Hawker Centres',          path: 'raw_data/NEA/HawkerCentresGEOJSON.geojson',   kind: 'point', color: '#ca8a04' },
+    { id: 'nea_market', name: 'Markets & Food Centres',  path: 'raw_data/NEA/NEAMarketandFoodCentre.geojson', kind: 'point', color: '#a16207' }
+  ]
+};
+
+// ---------- Processed layers ----------
+// A combined point layer that pulls from every point source across agencies.
+// Each feature keeps its original properties plus _source (the sub-layer id)
+// and is colored/legended by source.
+const COMBINED_POI_EXCLUDE = new Set(['ura_du', 'lta_signal', 'lta_rail']);
+function combinedPoiSources() {
+  const out = [];
+  for (const [agency, layers] of Object.entries(RAW_LAYERS)) {
+    for (const l of layers) {
+      if (l.kind === 'point' && !COMBINED_POI_EXCLUDE.has(l.id)) out.push({ ...l, agency });
+    }
+  }
+  return out;
+}
+const PROCESSED_LAYERS = [
+  {
+    id: 'proc_all_points',
+    name: 'Combined POIs',
+    kind: 'combined_points',
+    sources: combinedPoiSources()
+  },
+  {
+    id: 'proc_obstacles',
+    name: 'Pedestrian walking obstacles',
+    kind: 'obstacles',
+    railings: 'raw_data/LTA/Railing.geojson',
+    landUse: [
+      'raw_data/URA/MasterPlan2019LandUselayer_EastRegion.geojson',
+      'raw_data/URA/MasterPlan2019LandUselayer_NorthEastRegion.geojson',
+      'raw_data/URA/MasterPlan2019LandUselayer_NorthRegion.geojson',
+      'raw_data/URA/MasterPlan2019LandUselayer_WestRegion.geojson'
+    ],
+    dwellingUnits: 'raw_data/URA/URANoofDwellingUnits.geojson'
+  }
+];
+
+// ---------- State ----------
+const loaded = {};      // id -> L.Layer
+const loading = {};     // id -> promise
+let activeLegend = null;
+
+// ---------- Styles ----------
+function styleFor(layer) {
+  if (layer.kind === 'landuse') {
+    return f => ({
+      fillColor: luColor(f.properties && f.properties.LU_DESC),
+      color: '#555', weight: 0.3, fillOpacity: 0.7
+    });
+  }
+  if (layer.kind === 'poly') return () => ({ color: layer.color, weight: 1, fillColor: layer.color, fillOpacity: 0.35 });
+  if (layer.kind === 'line') return () => ({ color: layer.color, weight: 2, opacity: 0.85 });
+  return null;
+}
+function pointToLayerFor(layer) {
+  return (feat, latlng) => L.circleMarker(latlng, {
+    radius: 4, color: layer.color, weight: 1, fillColor: layer.color, fillOpacity: 0.8
+  });
+}
+function popupFor(feat) {
+  const p = feat.properties || {};
+  if (p.Description) return p.Description; // OneMap/data.gov.sg HTML blob
+  const rows = Object.entries(p).slice(0, 15).map(([k,v]) => `<tr><td style="color:#888;padding-right:6px">${k}</td><td>${v}</td></tr>`).join('');
+  return `<table style="font-size:11px">${rows}</table>`;
+}
+
+// ---------- Load / toggle ----------
+async function loadLayer(layer, statusEl) {
+  if (loaded[layer.id]) return loaded[layer.id];
+  if (loading[layer.id]) return loading[layer.id];
+  statusEl.textContent = 'loading…';
+  if (layer.kind === 'combined_points') {
+    loading[layer.id] = loadCombinedPoints(layer, statusEl);
+  } else if (layer.kind === 'obstacles') {
+    loading[layer.id] = loadObstacles(layer, statusEl);
+  } else {
+    loading[layer.id] = fetch(layer.path).then(r => {
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    }).then(gj => {
+      const opts = {};
+      const s = styleFor(layer); if (s) opts.style = s;
+      if (layer.kind === 'point') opts.pointToLayer = pointToLayerFor(layer);
+      opts.onEachFeature = (f, l) => l.bindPopup(popupFor(f), { maxWidth: 320 });
+      const gl = L.geoJSON(gj, opts);
+      loaded[layer.id] = gl;
+      statusEl.textContent = `${gj.features.length.toLocaleString()} features`;
+      return gl;
+    });
+  }
+  loading[layer.id].catch(e => { statusEl.textContent = 'error: ' + e.message; });
+  return loading[layer.id];
+}
+
+async function loadCombinedPoints(layer, statusEl) {
+  statusEl.textContent = `loading ${layer.sources.length} sources…`;
+  const group = L.featureGroup();
+  let total = 0, ok = 0, failed = 0;
+  await Promise.all(layer.sources.map(async src => {
+    try {
+      const r = await fetch(src.path);
+      if (!r.ok) throw new Error(r.status);
+      const gj = await r.json();
+      const sub = L.geoJSON(gj, {
+        pointToLayer: (feat, latlng) => {
+          feat.properties = feat.properties || {};
+          feat.properties._source = src.id;
+          feat.properties._sourceName = src.name;
+          feat.properties._agency = src.agency;
+          return L.circleMarker(latlng, {
+            radius: 4, color: src.color, weight: 1,
+            fillColor: src.color, fillOpacity: 0.8
+          });
+        },
+        onEachFeature: (f, l) => {
+          const header = `<div style="font-size:11px;color:${src.color};font-weight:600;margin-bottom:4px">${src.agency} · ${src.name}</div>`;
+          l.bindPopup(header + popupFor(f), { maxWidth: 320 });
+        }
+      });
+      total += gj.features.length;
+      ok++;
+      group.addLayer(sub);
+    } catch (e) {
+      failed++;
+    }
+  }));
+  statusEl.textContent = `${total.toLocaleString()} features from ${ok}/${layer.sources.length} sources` + (failed ? ` (${failed} failed)` : '');
+  loaded[layer.id] = group;
+  return group;
+}
+
+async function toggleLayer(layer, on, statusEl) {
+  if (on) {
+    try {
+      const gl = await loadLayer(layer, statusEl);
+      gl.addTo(map);
+      if (layer.kind === 'landuse') showLandUseLegend();
+      if (layer.kind === 'combined_points') showCombinedPointsLegend(layer);
+      if (layer.kind === 'obstacles') showObstaclesLegend();
+    } catch { /* already surfaced */ }
+  } else {
+    if (loaded[layer.id]) map.removeLayer(loaded[layer.id]);
+    if (layer.kind === 'landuse' && !anyLanduseOn()) hideLegend();
+    if (layer.kind === 'combined_points') hideLegend();
+    if (layer.kind === 'obstacles') hideLegend();
+  }
+}
+
+// ---------- Obstacles (private residential polygons + railings) ----------
+function pointInRing(x, y, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1];
+    const xj = ring[j][0], yj = ring[j][1];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi + 1e-20) + xi)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+function pointInPolygonGeom(x, y, geom) {
+  const polys = geom.type === 'Polygon' ? [geom.coordinates]
+              : geom.type === 'MultiPolygon' ? geom.coordinates : [];
+  for (const poly of polys) {
+    if (!poly.length || !pointInRing(x, y, poly[0])) continue;
+    let inHole = false;
+    for (let h = 1; h < poly.length; h++) if (pointInRing(x, y, poly[h])) { inHole = true; break; }
+    if (!inHole) return true;
+  }
+  return false;
+}
+function featureBbox(feat) {
+  let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+  const polys = feat.geometry.type === 'Polygon' ? [feat.geometry.coordinates] : feat.geometry.coordinates;
+  for (const poly of polys) for (const ring of poly) for (const [x,y] of ring) {
+    if (x<minX)minX=x; if (y<minY)minY=y; if (x>maxX)maxX=x; if (y>maxY)maxY=y;
+  }
+  return [minX, minY, maxX, maxY];
+}
+function buildBboxGrid(feats, cellSize) {
+  const grid = new Map();
+  feats.forEach((f, idx) => {
+    const [x0,y0,x1,y1] = f._bbox;
+    const cx0=Math.floor(x0/cellSize), cy0=Math.floor(y0/cellSize);
+    const cx1=Math.floor(x1/cellSize), cy1=Math.floor(y1/cellSize);
+    for (let cx=cx0; cx<=cx1; cx++) for (let cy=cy0; cy<=cy1; cy++) {
+      const k = cx+','+cy;
+      let arr = grid.get(k); if (!arr) grid.set(k, arr=[]); arr.push(idx);
+    }
+  });
+  return { grid, cellSize };
+}
+function queryBboxGrid(idx, x, y) {
+  const cx = Math.floor(x/idx.cellSize), cy = Math.floor(y/idx.cellSize);
+  return idx.grid.get(cx+','+cy);
+}
+
+async function loadObstacles(layer, statusEl) {
+  statusEl.textContent = 'loading sources…';
+  const fetchJson = url => fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const [railings, du, ...regions] = await Promise.all([
+    fetchJson(layer.railings),
+    fetchJson(layer.dwellingUnits),
+    ...layer.landUse.map(fetchJson)
+  ]);
+
+  statusEl.textContent = 'filtering residential, waterbody & industrial polygons…';
+  const residential = [];
+  const waterbodies = [];
+  const industrial = [];
+  const INDUSTRIAL_LU = new Set(['BUSINESS 1', 'BUSINESS 2']);
+  for (const gj of regions) {
+    for (const f of gj.features) {
+      const desc = (f.properties && f.properties.LU_DESC) ? String(f.properties.LU_DESC).toUpperCase() : '';
+      const isPoly = f.geometry && (f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon');
+      if (!isPoly) continue;
+      if (desc === 'RESIDENTIAL') {
+        f._bbox = featureBbox(f);
+        f._private = false;
+        residential.push(f);
+      } else if (desc === 'WATERBODY') {
+        waterbodies.push(f);
+      } else if (INDUSTRIAL_LU.has(desc)) {
+        industrial.push(f);
+      }
+    }
+  }
+
+  statusEl.textContent = `indexing ${residential.length.toLocaleString()} residential polygons…`;
+  const idx = buildBboxGrid(residential, 0.01); // ~1km cells
+
+  statusEl.textContent = `checking ${du.features.length.toLocaleString()} dwelling-unit points…`;
+  for (const p of du.features) {
+    if (!p.geometry || p.geometry.type !== 'Point') continue;
+    const [x, y] = p.geometry.coordinates;
+    const candidates = queryBboxGrid(idx, x, y);
+    if (!candidates) continue;
+    for (const ci of candidates) {
+      const poly = residential[ci];
+      if (poly._private) continue;
+      const [x0,y0,x1,y1] = poly._bbox;
+      if (x<x0||x>x1||y<y0||y>y1) continue;
+      if (pointInPolygonGeom(x, y, poly.geometry)) poly._private = true;
+    }
+  }
+
+  const privatePolys = residential.filter(f => f._private);
+  const obstaclePolys = privatePolys.concat(waterbodies, industrial);
+
+  statusEl.textContent = `buffering & unioning ${obstaclePolys.length.toLocaleString()} polygons…`;
+  await new Promise(r => setTimeout(r, 0)); // let the status repaint
+  const privateFC = unionResidential(obstaclePolys);
+
+  const polyLayer = L.geoJSON(privateFC, {
+    style: () => ({ color: '#000000', weight: 2.5, fillColor: 'url(#hatch-grey)', fillOpacity: 1 }),
+    onEachFeature: (f, l) => l.bindPopup(popupFor(f), { maxWidth: 320 })
+  });
+  const lineLayer = L.geoJSON(railings, {
+    style: () => ({ color: '#000000', weight: 4, opacity: 0.85 }),
+    onEachFeature: (f, l) => l.bindPopup(popupFor(f), { maxWidth: 320 })
+  });
+
+  const group = L.featureGroup([polyLayer, lineLayer]);
+  loaded[layer.id] = group;
+  statusEl.textContent = `${privatePolys.length.toLocaleString()} private residential + ${waterbodies.length.toLocaleString()} waterbodies + ${industrial.length.toLocaleString()} industrial (unioned) · ${railings.features.length.toLocaleString()} railings`;
+  return group;
+}
+
+function toPCGeom(geom) {
+  return geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates;
+}
+function unionResidential(polys) {
+  if (!polys.length) return { type: 'FeatureCollection', features: [] };
+  if (typeof polygonClipping === 'undefined' || !polygonClipping.union) {
+    return { type: 'FeatureCollection', features: polys };
+  }
+  // Buffer each polygon by ~BUFFER_M metres so small gaps between adjacent
+  // parcels (narrow roads, drainage reserves) close up during union, then
+  // erode back by slightly less so the final outline sits close to reality
+  // while adjoining blocks still merge into a single polygon.
+  const BUFFER_M = 8;
+  const ERODE_M  = 6;
+  const canBuffer = typeof turf !== 'undefined' && turf.buffer;
+  const inputs = [];
+  for (const f of polys) {
+    let g = f.geometry;
+    if (canBuffer) {
+      try {
+        const b = turf.buffer(f, BUFFER_M, { units: 'meters' });
+        if (b && b.geometry) g = b.geometry;
+      } catch { /* keep original */ }
+    }
+    inputs.push(toPCGeom(g));
+  }
+  // Chunked union keeps stack depth bounded and lets us keep going on local errors.
+  const CHUNK = 200;
+  let acc = null;
+  for (let i = 0; i < inputs.length; i += CHUNK) {
+    const batch = inputs.slice(i, i + CHUNK);
+    try {
+      const chunkUnion = polygonClipping.union(batch[0], ...batch.slice(1));
+      acc = acc === null ? chunkUnion : polygonClipping.union(acc, chunkUnion);
+    } catch {
+      acc = acc || [];
+      for (const g of batch) acc.push(g);
+    }
+  }
+  if (!acc || !acc.length) return { type: 'FeatureCollection', features: [] };
+  let unioned = { type: 'Feature', properties: { _unioned: true, _count: polys.length }, geometry: { type: 'MultiPolygon', coordinates: acc } };
+  if (canBuffer) {
+    try {
+      const eroded = turf.buffer(unioned, -ERODE_M, { units: 'meters' });
+      if (eroded && eroded.geometry) unioned = eroded;
+    } catch { /* keep inflated version */ }
+  }
+  return { type: 'FeatureCollection', features: [unioned] };
+}
+
+function showObstaclesLegend() {
+  activeLegend = 'obstacles';
+  legendTitle.textContent = 'Pedestrian obstacles';
+  legendBody.innerHTML =
+    `<div class="row"><span class="sw" style="background:#000000;background-image:repeating-linear-gradient(45deg,#000000 0 2px,transparent 2px 6px)"></span>Private residential, waterbodies &amp; industrial (hatch)</div>` +
+    `<div class="row"><span class="sw" style="background:#000000;height:4px"></span>Railings</div>`;
+  legendEl.classList.add('visible');
+}
+
+function anyLanduseOn() {
+  return RAW_LAYERS.URA.some(l => l.kind === 'landuse' && loaded[l.id] && map.hasLayer(loaded[l.id]));
+}
+
+// ---------- Legend ----------
+const legendEl = document.getElementById('legend');
+const legendBody = document.getElementById('legend-body');
+const legendTitle = document.getElementById('legend-title');
+function showLandUseLegend() {
+  if (activeLegend === 'landuse') return;
+  activeLegend = 'landuse';
+  legendTitle.textContent = 'Land Use (URA MP2019)';
+  legendBody.innerHTML = Object.entries(LU_COLORS).map(([k,c]) =>
+    `<div class="row"><span class="sw" style="background:${c}"></span>${k}</div>`
+  ).join('');
+  legendEl.classList.add('visible');
+}
+function showCombinedPointsLegend(layer) {
+  activeLegend = 'combined_points';
+  legendTitle.textContent = 'Point features by source';
+  legendBody.innerHTML = layer.sources.map(s =>
+    `<div class="row"><span class="sw" style="background:${s.color}"></span>${s.agency} · ${s.name}</div>`
+  ).join('');
+  legendEl.classList.add('visible');
+}
+function hideLegend() {
+  activeLegend = null;
+  legendEl.classList.remove('visible');
+}
+
+// ---------- Build sidebar ----------
+const groupsHost = document.getElementById('raw-groups');
+for (const [agency, layers] of Object.entries(RAW_LAYERS)) {
+  const det = document.createElement('details');
+  det.open = (agency === 'URA');
+  det.className = 'group';
+  det.innerHTML = `
+    <summary class="group-title"><span><span class="chev">▸</span> ${agency}</span><span class="count">${layers.length}</span></summary>
+    <div class="group-body"></div>`;
+  const body = det.querySelector('.group-body');
+  for (const layer of layers) {
+    const row = document.createElement('div');
+    row.className = 'layer';
+    row.innerHTML = `
+      <input type="checkbox" id="chk-${layer.id}">
+      <label for="chk-${layer.id}">${layer.name}<div class="status" id="st-${layer.id}"></div></label>`;
+    body.appendChild(row);
+    const chk = row.querySelector('input');
+    const st  = row.querySelector('.status');
+    chk.addEventListener('change', () => toggleLayer(layer, chk.checked, st));
+  }
+  groupsHost.appendChild(det);
+}
+
+const procHost = document.getElementById('processed-groups');
+for (const layer of PROCESSED_LAYERS) {
+  const row = document.createElement('div');
+  row.className = 'layer';
+  row.innerHTML = `
+    <input type="checkbox" id="chk-${layer.id}">
+    <label for="chk-${layer.id}">${layer.name}<div class="status" id="st-${layer.id}"></div></label>`;
+  procHost.appendChild(row);
+  const chk = row.querySelector('input');
+  const st  = row.querySelector('.status');
+  chk.addEventListener('change', () => toggleLayer(layer, chk.checked, st));
+}
+</script>
+</body>
+</html>
